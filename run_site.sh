@@ -12,9 +12,22 @@ else
 fi
 
 export PATH="${RESUME_RUBY_BIN}:${PATH}"
-RESUME_PORT="${RESUME_PORT:-4000}"
-
 bundle check || bundle install
+
+RESUME_PORT="$(ruby -rsocket -e '
+  requested = ARGV.first
+  port = Integer(requested.empty? ? "4000" : requested, 10, exception: false)
+  abort "RESUME_PORT must be between 1 and 65535" unless (1..65535).cover?(port)
+  begin
+    TCPServer.open("127.0.0.1", port) { |server| puts server.local_address.ip_port }
+  rescue Errno::EADDRINUSE
+    abort "Port #{port} is busy. Unset RESUME_PORT to select a free port." unless requested.empty?
+    abort "No free port available." if port.zero?
+    warn "Port #{port} is busy. Trying another port."
+    port = port < 4010 ? port + 1 : 0
+    retry
+  end
+' "${RESUME_PORT:-}")"
 
 echo "Starting resume site at http://127.0.0.1:${RESUME_PORT}/"
 exec bundle exec jekyll serve --host 127.0.0.1 --port "${RESUME_PORT}"
